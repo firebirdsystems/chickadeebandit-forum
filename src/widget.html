@@ -128,8 +128,9 @@ import { esc, formatRelativeDate, glyph } from "/hub-sdk.js";
 import { stripMarkdown, safeColor } from "./logic.js";
 
 const DB     = window.__DB_URL  ?? "";
-const EVENTS = window.__EVENTS_URL ?? "";
 const APP_ID = window.__APP_ID ?? "forum";
+
+let painted = "";   // what render() last drew
 
 async function dbq(sql, params = []) {
   if (!DB) return { rows: [] };
@@ -220,7 +221,11 @@ function render(threads, categories) {
       <button class="new-link" data-nav data-new="1" style="cursor:pointer;">+ New thread</button>
     </div>`;
 
-  document.body.innerHTML = header + rows + footer;
+  // Unchanged content is left alone, so a refresh keeps the reader's place.
+  const html = header + rows + footer;
+  if (html === painted) return;
+  painted = html;
+  document.body.innerHTML = html;
 }
 
 load().catch(() => {
@@ -229,14 +234,15 @@ load().catch(() => {
     <div class="empty"><a href="/run/${APP_ID}" style="color:#111827;font-weight:600">Open Forum →</a></div>`;
 });
 
-// Poll for new threads and refresh the widget. The type must match what this
-// app declares and publishes ("forum.post.created") — the hub 403s reads of
-// undeclared event types.
-if (EVENTS) {
-  import("/hub-sdk.js").then(({ createEventPoller }) => {
-    createEventPoller(EVENTS, "forum.post.created", () => load().catch(() => {}), 60_000);
-  });
-}
+// A widget stays open on Home, so it re-reads its own rows every five minutes
+// while it is on screen. Checked each minute, so one that was due while hidden
+// runs soon after it is shown. A failed refresh keeps what is showing.
+let lastRead = Date.now();
+setInterval(() => {
+  if (document.hidden || Date.now() - lastRead < 5 * 60_000) return;
+  lastRead = Date.now();
+  load().catch(() => {});
+}, 60_000);
 </script>
 <script type="module">
   // A link to this app opens it through the hub. Followed in place it loaded
